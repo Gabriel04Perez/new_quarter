@@ -2,7 +2,9 @@
 
 import typer
 
-app = typer.Typer(help="Archive last quarter's class folders and set up this quarter's.")
+app = typer.Typer(
+    help="Archive last quarter's class folders and set up this quarter's."
+)
 
 
 @app.command()
