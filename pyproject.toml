@@ -1,0 +1,36 @@
+[project]
+name = "new-quarter"
+version = "0.1.0"
+description = "Archive last quarter's class folders and set up this quarter's, with undo"
+readme = "README.md"
+authors = [
+    { name = "Gabriel", email = "gip005@ucsd.edu" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "rich>=15.0.0",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+new-quarter = "new_quarter.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.24,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B", "SIM"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
