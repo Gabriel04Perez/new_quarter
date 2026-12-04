@@ -185,6 +185,13 @@ def _toml_str(value: str) -> str:
     return json.dumps(value)
 
 
+def _toml_raw(value: str) -> str:
+    """A TOML literal string (no escapes), so regexes stay readable."""
+    if "'" in value or "\n" in value:
+        return _toml_str(value)
+    return f"'{value}'"
+
+
 def _toml_list(values: list[str]) -> str:
     return "[" + ", ".join(_toml_str(v) for v in values) + "]"
 
@@ -211,7 +218,7 @@ archive_dir = {_toml_str(_home_relative(cfg.archive_dir))}
 archive_name = {_toml_str(cfg.archive_name)}
 
 # A folder in classes_dir counts as a course if its name matches this regex.
-course_pattern = {_toml_str(cfg.course_pattern)}
+course_pattern = {_toml_raw(cfg.course_pattern)}
 
 # Folder names in classes_dir that are never courses, even if they match.
 ignore = {_toml_list(cfg.ignore)}

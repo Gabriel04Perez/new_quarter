@@ -10,13 +10,14 @@ from typing import Annotated, NoReturn
 import typer
 from rich.console import Console
 from rich.table import Table
+from rich.tree import Tree
 
 from . import config as config_mod
-from . import ops
+from . import lookup, ops
 from .config import Config, ConfigError
 from .ops import Plan, PlanError
 from .quarters import Quarter, QuarterError
-from .scan import Course, human_size, scan
+from .scan import Course, find_course_dirs, human_size, scan
 
 app = typer.Typer(
     help="Archive last quarter's class folders and set up this quarter's.",
@@ -432,6 +433,98 @@ def undo(dry_run: DryRun = False, yes: Yes = False) -> None:
         )
     else:
         console.print("\n[bold green]Undone.[/]")
+
+
+# ---------------------------------------------------------------------------
+# Finding things and setting up
+
+
+@app.command()
+def where(
+    course: Annotated[
+        str, typer.Argument(help="Course name, e.g. dsc40b.", show_default=False)
+    ],
+    all_: Annotated[
+        bool, typer.Option("--all", "-a", help="List every match.")
+    ] = False,
+) -> None:
+    """Print the path to a course folder, current or archived.
+
+    Handy with cd: cd "$(new-quarter where dsc40b)"
+    """
+    cfg = load_config()
+    hits = lookup.where(cfg, course)
+    if not hits:
+        fail(
+            f"no folder for {course!r} in {tilde(cfg.classes_dir)} or {tilde(cfg.archive_dir)}"
+        )
+    if not all_:
+        typer.echo(str(hits[0].path))
+        return
+    for hit in hits:
+        typer.echo(str(hit.path))
+
+
+@app.command()
+def tree() -> None:
+    """Show the archive: every quarter and the courses filed under it."""
+    cfg = load_config()
+    groups, others = lookup.archive_tree(cfg)
+    if not groups:
+        console.print(f"Nothing archived in {tilde(cfg.archive_dir)} yet.")
+    else:
+        root = Tree(f"[bold]{tilde(cfg.archive_dir)}[/]")
+        for g in groups:
+            label = f"[bold cyan]{g.path.name}[/]"
+            if g.quarter and g.quarter.code not in g.path.name:
+                label += f" [dim]{g.quarter.code}[/]"
+            branch = root.add(label)
+            for c in g.courses:
+                branch.add(c.name)
+        console.print(root)
+    if others:
+        console.print(f"[dim]Other folders: {', '.join(p.name for p in others)}[/]")
+
+
+@app.command()
+def init(
+    classes_dir: Annotated[
+        Path,
+        typer.Option(help="Folder your current classes live in.", show_default=False),
+    ] = Path("~/Desktop"),
+    archive_dir: Annotated[
+        Path,
+        typer.Option(help="Folder to archive old classes into.", show_default=False),
+    ] = Path("~/Documents/School"),
+    force: Annotated[
+        bool, typer.Option("--force", help="Overwrite an existing config.")
+    ] = False,
+) -> None:
+    """Write a config file you can then edit (defaults: ~/Desktop, ~/Documents/School)."""
+    path = config_mod.config_path(state.config_path)
+    if path.exists() and not force:
+        fail(f"{tilde(path)} already exists (use --force to overwrite)")
+    cfg = Config(
+        classes_dir=classes_dir.expanduser(), archive_dir=archive_dir.expanduser()
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(config_mod.render(cfg))
+    console.print(f"Wrote [bold]{tilde(path)}[/].")
+
+    courses, others = find_course_dirs(cfg)
+    if not cfg.classes_dir.is_dir():
+        console.print(f"[yellow]{tilde(cfg.classes_dir)} doesn't exist yet.[/]")
+        return
+    console.print(
+        f"\nIn {tilde(cfg.classes_dir)}, these look like courses: "
+        f"{', '.join(p.name for p in courses) or 'none'}"
+    )
+    if others:
+        console.print(f"[dim]and these don't: {', '.join(p.name for p in others)}[/]")
+    console.print(
+        "\nIf that's wrong, edit course_pattern or ignore in the config. "
+        "Then run [bold]new-quarter[/] to see where everything stands."
+    )
 
 
 def main() -> None:
