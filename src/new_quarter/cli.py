@@ -76,8 +76,12 @@ def relative(path: Path, base: Path) -> str:
         return tilde(path)
 
 
-def current_quarter(cfg: Config) -> Quarter:
-    return Quarter.from_date(today(), summer=cfg.summer_sessions)
+def current_quarter(cfg: Config, courses: list[Course] | None = None) -> Quarter:
+    """The quarter we're in by the calendar, or a later one you've already
+    started (by running ``create`` or ``rollover`` during the break)."""
+    by_date = Quarter.from_date(today(), summer=cfg.summer_sessions)
+    started = [c.quarter for c in courses or [] if c.source == "marker"]
+    return max([by_date, *started])
 
 
 @app.callback()
@@ -111,11 +115,11 @@ def status(
 ) -> None:
     """Show each class folder, the quarter it's from, and anything unsaved."""
     cfg = load_config()
-    now = current_quarter(cfg)
     if not cfg.classes_dir.is_dir():
         fail(f"classes folder {tilde(cfg.classes_dir)} does not exist")
     with console.status("Scanning class folders..."):
         courses, others = scan(cfg, today=today())
+    now = current_quarter(cfg, courses)
 
     console.print(
         f"[bold]Classes in {tilde(cfg.classes_dir)}[/]  ·  "
@@ -140,7 +144,7 @@ def status(
         s = "s" if len(old) != 1 else ""
         console.print(
             f"\n[yellow]{len(old)} course{s} from past quarters.[/] "
-            f"Run [bold]new-quarter archive[/] to move them to "
+            f"Run [bold]new-quarter archive[/] to move {'them' if s else 'it'} to "
             f"{tilde(cfg.archive_dir)}."
         )
 
@@ -314,7 +318,7 @@ def archive(
     cfg = load_config()
     override = parse_quarter(quarter) if quarter else None
     found = scan_or_fail(cfg)
-    now = current_quarter(cfg)
+    now = current_quarter(cfg, found)
     try:
         if courses:
             chosen = ops.select(found, courses)
@@ -332,6 +336,73 @@ def archive(
         return
     plan = Plan(moves=ops.plan_archive(chosen, cfg, quarter=override, clean=clean))
     confirm_and_run(plan, cfg, "archive", dry_run=dry_run, yes=yes)
+
+
+QuarterArg = Annotated[
+    str,
+    typer.Argument(
+        help="The new quarter, e.g. WI27, SP27, 'Fall 2027'.", show_default=False
+    ),
+]
+CoursesArg = Annotated[
+    list[str],
+    typer.Argument(
+        help="This quarter's courses, e.g. DSC148 DSC180A.", show_default=False
+    ),
+]
+
+
+@app.command()
+def create(quarter: QuarterArg, courses: CoursesArg, dry_run: DryRun = False) -> None:
+    """Make folders for new courses from your template."""
+    cfg = load_config()
+    q = parse_quarter(quarter)
+    found = scan_or_fail(cfg)
+    try:
+        creates, kept = ops.plan_create(cfg, q, courses, found)
+    except PlanError as e:
+        fail(str(e))
+    plan = Plan(creates=creates, kept=kept)
+    # Making empty folders is easy to undo, so don't ask first.
+    confirm_and_run(plan, cfg, "create", dry_run=dry_run, yes=True)
+
+
+@app.command()
+def rollover(
+    quarter: QuarterArg,
+    courses: CoursesArg,
+    keep: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--keep",
+            "-k",
+            help="Leave this course where it is too (repeatable), e.g. an incomplete.",
+            show_default=False,
+        ),
+    ] = None,
+    clean: Clean = False,
+    dry_run: DryRun = False,
+    yes: Yes = False,
+) -> None:
+    """Start a new quarter: archive every course not listed, create the new ones.
+
+    Courses you list that already have a folder (like a two-quarter sequence)
+    stay where they are.
+    """
+    cfg = load_config()
+    q = parse_quarter(quarter)
+    found = scan_or_fail(cfg)
+    now = current_quarter(cfg)
+    if q < now:
+        fail(
+            f"{q} is before the current quarter ({now}); did you mean {now.next().code}?"
+        )
+    try:
+        plan = ops.plan_rollover(cfg, q, courses, found, keep=keep, clean=clean)
+    except PlanError as e:
+        fail(str(e))
+    console.print(f"Rolling over to [bold cyan]{q}[/] ({q.code}).\n")
+    confirm_and_run(plan, cfg, f"rollover {q.code}", dry_run=dry_run, yes=yes)
 
 
 @app.command()

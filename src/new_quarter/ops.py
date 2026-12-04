@@ -276,7 +276,7 @@ class Entry:
         d = json.loads(line)
         return cls(
             id=d["id"],
-            time=d["time"],
+            time=d.get("time", d["id"]),
             command=d["command"],
             actions=d["actions"],
             undone=d["undone"],
@@ -292,7 +292,15 @@ def read_history(cfg: Config) -> list[Entry]:
         lines = cfg.history_file.read_text().splitlines()
     except FileNotFoundError:
         return []
-    return [Entry.from_json(line) for line in lines if line.strip()]
+    entries = []
+    for line in lines:
+        # A damaged line (say, from a crash mid-write) shouldn't block undoing
+        # everything else, so skip anything we can't read.
+        try:
+            entries.append(Entry.from_json(line))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return entries
 
 
 def _write_history(cfg: Config, entries: list[Entry]) -> None:
@@ -438,11 +446,11 @@ def _undo_action(
     if kind == "create":
         path = Path(action["path"])
         if not path.exists():
-            return UndoStep(True, f"{path} is already gone")
+            return UndoStep(True, f"{show(path)} is already gone")
         if _fingerprint(path) != action["files"]:
             return UndoStep(
                 False,
-                f"{path} has new or changed files since it was made; left it alone",
+                f"{show(path)} has new or changed files since it was made; left it alone",
             )
         if not dry_run:
             shutil.rmtree(path)

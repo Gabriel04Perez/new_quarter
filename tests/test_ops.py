@@ -3,6 +3,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from conftest import touch
 
 from new_quarter import ops
 from new_quarter.config import Config
@@ -169,3 +170,100 @@ def test_partial_failure_is_still_logged(
     assert entry is not None and len(entry.actions) == 1
     ops.undo(desktop)
     assert (desktop.classes_dir / "DSC20").exists()
+
+
+# --- create and rollover -----------------------------------------------------
+
+
+def test_plan_create_skips_existing_and_duplicates(desktop: Config) -> None:
+    creates, kept = ops.plan_create(
+        desktop, WI27, ["DSC148", "dsc 190", "DSC148", "COGS 108"], scanned(desktop)
+    )
+    assert [c.name for c in creates] == ["DSC148", "COGS 108"]
+    assert kept == ["dsc 190"]
+
+
+@pytest.mark.parametrize("bad", ["", "../DSC148", ".DSC148", "Data Mining"])
+def test_plan_create_rejects_bad_names(desktop: Config, bad: str) -> None:
+    with pytest.raises(PlanError):
+        ops.plan_create(desktop, WI27, [bad], [])
+
+
+def test_create_uses_template_list(desktop: Config) -> None:
+    desktop.template = ["hw", "notes/lectures"]
+    creates, _ = ops.plan_create(desktop, WI27, ["DSC148"], [])
+    ops.execute(Plan(creates=creates), desktop, "create", today=TODAY)
+    folder = desktop.classes_dir / "DSC148"
+    assert (folder / "hw").is_dir()
+    assert (folder / "notes" / "lectures").is_dir()
+    assert (folder / "COURSE.md").read_text().startswith("# DSC148 · Winter 2027")
+    assert read_marker(folder) == {
+        "course": "DSC148",
+        "quarter": "WI27",
+        "created": "2026-12-04",
+    }
+
+
+def test_create_from_template_dir_fills_placeholders(
+    desktop: Config, tmp_path: Path
+) -> None:
+    template = tmp_path / "template"
+    touch(template / "README.md", "2026-01-01", "{{course}} in {{quarter}} ({{code}})")
+    touch(template / "hw" / "starter.py", "2026-01-01", "# {{course}} stays raw in .py")
+    desktop.template_dir = template
+    creates, _ = ops.plan_create(desktop, WI27, ["DSC148"], [])
+    ops.execute(Plan(creates=creates), desktop, "create", today=TODAY)
+    folder = desktop.classes_dir / "DSC148"
+    assert (folder / "README.md").read_text() == "DSC148 in Winter 2027 (WI27)"
+    assert (folder / "hw" / "starter.py").read_text() == "# {{course}} stays raw in .py"
+    assert not (folder / "COURSE.md").exists()
+
+
+def test_undo_create_keeps_folders_you_started_using(desktop: Config) -> None:
+    creates, _ = ops.plan_create(desktop, WI27, ["DSC148", "DSC180A"], [])
+    ops.execute(Plan(creates=creates), desktop, "create", today=TODAY)
+    touch(desktop.classes_dir / "DSC180A" / "Notes" / "week1.md", "2027-01-06")
+    _, steps = ops.undo(desktop)
+    assert [s.ok for s in steps] == [False, True]
+    assert not (desktop.classes_dir / "DSC148").exists()
+    assert (desktop.classes_dir / "DSC180A" / "Notes" / "week1.md").exists()
+
+
+def test_rollover_archives_everything_not_listed(desktop: Config) -> None:
+    plan = ops.plan_rollover(desktop, WI27, ["DSC148", "DSC190"], scanned(desktop))
+    assert sorted(m.course.name for m in plan.moves) == ["DSC140a", "DSC20", "DSC40B"]
+    assert [c.name for c in plan.creates] == ["DSC148"]
+    assert plan.kept == ["DSC190"]
+
+
+def test_rollover_keep(desktop: Config) -> None:
+    plan = ops.plan_rollover(
+        desktop, WI27, ["DSC148"], scanned(desktop), keep=["dsc140a"]
+    )
+    assert "DSC140a" not in [m.course.name for m in plan.moves]
+    assert plan.kept == ["DSC140a"]
+
+
+def test_rollover_keep_typo_fails(desktop: Config) -> None:
+    with pytest.raises(PlanError, match="DSC14O"):
+        ops.plan_rollover(desktop, WI27, ["DSC148"], scanned(desktop), keep=["DSC14O"])
+
+
+def test_rollover_then_undo(desktop: Config) -> None:
+    before = names(desktop.classes_dir)
+    plan = ops.plan_rollover(desktop, WI27, ["DSC148", "DSC190"], scanned(desktop))
+    ops.execute(plan, desktop, "rollover WI27", today=TODAY)
+    assert names(desktop.classes_dir) == ["DSC148", "DSC190", "VSCode.app", "notes.txt"]
+    ops.undo(desktop)
+    assert names(desktop.classes_dir) == before
+
+
+def test_damaged_history_lines_are_skipped(desktop: Config) -> None:
+    [c] = ops.select(scanned(desktop), ["DSC20"])
+    ops.execute(
+        Plan(moves=ops.plan_archive([c], desktop)), desktop, "archive", today=TODAY
+    )
+    with desktop.history_file.open("a") as f:
+        f.write('{"id": "half-writt\n')
+    entry = ops.last_undoable(desktop)
+    assert entry is not None and entry.command == "archive"
