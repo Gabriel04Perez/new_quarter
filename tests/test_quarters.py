@@ -126,3 +126,16 @@ def test_quarter_hints_found(name: str, codes: list[str]) -> None:
 )
 def test_quarter_hints_ignores_lookalikes(name: str) -> None:
     assert quarter_hints(name, today=date(2026, 12, 4)) == []
+
+
+@pytest.mark.parametrize(
+    ("code", "start"),
+    [
+        ("WI27", date(2027, 1, 1)),
+        ("SP26", date(2026, 3, 29)),
+        ("S226", date(2026, 8, 2)),
+        ("FA26", date(2026, 9, 20)),
+    ],
+)
+def test_quarter_start(code: str, start: date) -> None:
+    assert Quarter.parse(code).start == start

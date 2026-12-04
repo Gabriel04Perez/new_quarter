@@ -1,5 +1,6 @@
 """End-to-end tests that run the real commands against a fake Desktop."""
 
+import os
 import tomllib
 from pathlib import Path
 
@@ -67,12 +68,123 @@ def test_archive_asks_first(env: Config) -> None:
     code, out = run("archive", input="n\n")
     assert code == 1
     assert "Cancelled" in out
+    assert "Archive it?" not in out  # saying no stops before the idle questions
     assert (env.classes_dir / "DSC20").exists()
 
-    code, out = run("archive", input="y\n")
+    # The second answer is for DSC140a, which hasn't changed in 9 weeks.
+    code, out = run("archive", input="y\nn\n")
     assert code == 0
     assert "archived 2" in out
     assert not (env.classes_dir / "DSC20").exists()
+    assert (env.classes_dir / "DSC140a").exists()
+
+
+def test_status_points_out_idle_courses(env: Config) -> None:
+    code, out = run()
+    assert code == 0
+    assert "no changes in 9 weeks" in out
+    assert "No changes in 5+ weeks: DSC140a." in out
+
+
+def test_archive_asks_about_idle_courses_after_go_ahead(env: Config) -> None:
+    code, out = run("archive", input="y\ny\n")
+    assert code == 0, out
+    question = "DSC140a is from FA26, but nothing in it has changed in 9 weeks."
+    assert out.index("Go ahead?") < out.index(question)
+    assert "archived 3" in out
+    assert (env.archive_dir / "2026-5 Fall" / "DSC140a" / "HW1.py").exists()
+    assert (env.classes_dir / "DSC190").exists()  # changed yesterday, not asked
+
+
+def test_archive_asks_about_idle_courses_right_away(env: Config) -> None:
+    run("archive", "DSC20", "DSC40B", "-y")
+    code, out = run("archive", input="y\n")
+    assert code == 0, out
+    assert "Every course folder is from this quarter" in out
+    assert "Go ahead?" not in out
+    assert "DSC140a is from FA26" in out
+    assert "archived 1" in out
+    assert not (env.classes_dir / "DSC140a").exists()
+
+
+def test_idle_question_mentions_what_clean_deletes(env: Config) -> None:
+    code, out = run("archive", "--clean", input="y\ny\n")
+    assert code == 0, out
+    assert "9 weeks (--clean deletes 5.0 KB). Archive it?" in out
+    assert not (env.archive_dir / "2026-5 Fall" / "DSC140a" / ".venv").exists()
+
+
+def test_dry_run_and_yes_never_archive_idle_courses(env: Config) -> None:
+    code, out = run("archive", "--dry-run")
+    assert code == 0
+    assert out.index("2026-2 Spring/DSC40B") < out.index(
+        "will ask about: DSC140a (9 weeks)"
+    )
+
+    code, out = run("archive", "-y")
+    assert code == 0
+    assert "Left in place, though unchanged for a while: DSC140a" in out
+    assert "archived 2" in out
+    assert (env.classes_dir / "DSC140a").exists()
+
+
+def test_idle_weeks_zero_turns_the_question_off(env: Config) -> None:
+    env.idle_weeks = 0
+    Path(os.environ["NEW_QUARTER_CONFIG"]).write_text(config.render(env))
+    code, out = run("archive", input="y\n")
+    assert code == 0, out
+    assert "archived 2" in out
+    assert (env.classes_dir / "DSC140a").exists()
+
+
+def test_undo_asks_about_past_and_idle_courses_separately(env: Config) -> None:
+    run("archive", input="y\ny\n")
+    code, out = run("undo", input="y\nn\n")
+    assert code == 0, out
+    assert "in two parts" in out
+    assert out.index("1. Courses from past quarters") < out.index("move DSC20 back")
+    assert out.index("2. Courses you chose to archive") < out.index("move DSC140a")
+    assert "offer it again" in out
+    assert (env.classes_dir / "DSC20").exists()
+    assert (env.classes_dir / "DSC40B").exists()
+    assert not (env.classes_dir / "DSC140a").exists()
+
+    # The part left behind is what the next undo offers, labeled as such.
+    code, out = run("undo", input="y\n")
+    assert code == 0, out
+    assert "(courses you chose to archive because nothing" in out
+    assert "move DSC20" not in out
+    assert (env.classes_dir / "DSC140a").exists()
+
+    _, out = run("undo")
+    assert "Nothing to undo" in out
+
+
+def test_undo_idle_part_only(env: Config) -> None:
+    run("archive", input="y\ny\n")
+    code, out = run("undo", input="n\ny\n")
+    assert code == 0, out
+    assert (env.classes_dir / "DSC140a").exists()
+    assert not (env.classes_dir / "DSC20").exists()
+
+    _, out = run("undo", "--dry-run")
+    assert "move DSC20 back" in out and "move DSC140a" not in out
+    assert "courses you chose to archive" not in out
+
+
+def test_undo_both_parts_at_once_or_neither(env: Config) -> None:
+    run("archive", input="y\ny\n")
+    code, out = run("undo", input="n\nn\n")
+    assert code == 1
+    assert "Cancelled" in out
+    assert not (env.classes_dir / "DSC140a").exists()
+
+    code, out = run("undo", "-y")
+    assert code == 0, out
+    for name in ("DSC20", "DSC40B", "DSC140a"):
+        assert (env.classes_dir / name).exists()
+    _, out = run("undo")
+    assert "Nothing to undo" in out
 
 
 def test_archive_named_course_with_quarter_override(env: Config) -> None:

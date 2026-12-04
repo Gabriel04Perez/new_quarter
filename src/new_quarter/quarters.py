@@ -99,6 +99,12 @@ class Quarter:
     def __str__(self) -> str:
         return f"{self.season} {self.year}"
 
+    @property
+    def start(self) -> date:
+        """The first day of this quarter's span (see ``_SPAN_STARTS``)."""
+        month, day = next(md for md, term in _SPAN_STARTS if term == self.term)
+        return date(self.year, month, day)
+
     def folder_name(self, fmt: str) -> str:
         """Format this quarter as an archive folder name.
 

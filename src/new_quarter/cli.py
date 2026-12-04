@@ -120,6 +120,7 @@ def status(
     with console.status("Scanning class folders..."):
         courses, others = scan(cfg, today=today())
     now = current_quarter(cfg, courses)
+    idle = ops.idle_courses(courses, now, today(), cfg.idle_weeks)
 
     console.print(
         f"[bold]Classes in {tilde(cfg.classes_dir)}[/]  ·  "
@@ -128,7 +129,7 @@ def status(
     if not courses:
         console.print("No course folders found.")
         return
-    console.print(course_table(courses, now))
+    console.print(course_table(courses, now, idle))
 
     if others:
         names = ", ".join(p.name for p in others)
@@ -147,6 +148,13 @@ def status(
             f"Run [bold]new-quarter archive[/] to move {'them' if s else 'it'} to "
             f"{tilde(cfg.archive_dir)}."
         )
+    if idle:
+        it = "them" if len(idle) != 1 else "it"
+        console.print(
+            f"\n[yellow]No changes in {cfg.idle_weeks}+ weeks:[/] "
+            f"{', '.join(c.name for c in idle)}. "
+            f"[bold]new-quarter archive[/] will ask whether to archive {it}."
+        )
 
 
 def print_repo_problems(courses: list[Course]) -> None:
@@ -156,7 +164,7 @@ def print_repo_problems(courses: list[Course]) -> None:
             console.print(f"  [red]•[/] {where}: {', '.join(problems)}")
 
 
-def course_table(courses: list[Course], now: Quarter) -> Table:
+def course_table(courses: list[Course], now: Quarter, idle: list[Course]) -> Table:
     table = Table(box=None, pad_edge=False, header_style="bold")
     table.add_column("Course")
     table.add_column("Quarter")
@@ -169,6 +177,8 @@ def course_table(courses: list[Course], now: Quarter) -> Table:
         notes: list[str] = []
         if is_old:
             notes.append("[yellow]past quarter[/]")
+        elif c in idle:
+            notes.append(f"[yellow]no changes in {c.weeks_idle(today())} weeks[/]")
         if n := len(c.repo_problems):
             notes.append(f"[red]{n} repo{'s' if n != 1 else ''} with unsaved work[/]")
         if c.cleanable_bytes:
@@ -263,9 +273,19 @@ def confirm_and_run(
     if dry_run:
         console.print("\n[dim]Dry run: nothing was changed.[/]")
         return
-    if not yes and not typer.confirm("\nGo ahead?", default=False):
+    if not yes:
+        go_ahead_or_exit()
+    run_plan(plan, cfg, command)
+
+
+def go_ahead_or_exit() -> None:
+    if not typer.confirm("\nGo ahead?", default=False):
         console.print("Cancelled. Nothing was changed.")
         raise typer.Exit(1)
+
+
+def run_plan(plan: Plan, cfg: Config, command: str) -> None:
+    """Carry out a plan as one step, so one ``undo`` reverses all of it."""
     try:
         ops.execute(plan, cfg, command, today=today())
     except OSError as e:
@@ -322,23 +342,82 @@ def archive(
         console.print(f"No course folders in {tilde(cfg.classes_dir)}.")
         return
     now = current_quarter(cfg, found)
-    try:
-        if courses:
-            chosen = ops.select(found, courses)
-        elif all_:
-            chosen = found
-        else:
-            chosen = [c for c in found if c.quarter < now]
-    except PlanError as e:
-        fail(str(e))
-    if not chosen:
+    if courses or all_:
+        try:
+            chosen = ops.select(found, courses) if courses else found
+        except PlanError as e:
+            fail(str(e))
+        plan = Plan(moves=ops.plan_archive(chosen, cfg, quarter=override, clean=clean))
+        confirm_and_run(plan, cfg, "archive", dry_run=dry_run, yes=yes)
+        return
+
+    # Past-quarter courses first, just as if idle courses didn't exist. Then
+    # ask about current courses that haven't changed in a while. Nothing moves
+    # until all the answers are in, so one `undo` puts everything back.
+    past = [c for c in found if c.quarter < now]
+    idle = ops.idle_courses(found, now, today(), cfg.idle_weeks)
+    plan = Plan(moves=ops.plan_archive(past, cfg, quarter=override, clean=clean))
+    if past:
+        show_plan(plan, cfg)
+        if not dry_run and not yes:
+            go_ahead_or_exit()
+    else:
         console.print(
             f"Every course folder is from this quarter ({now.code}). "
             "Name courses to archive them anyway, or use --all."
         )
-        return
-    plan = Plan(moves=ops.plan_archive(chosen, cfg, quarter=override, clean=clean))
-    confirm_and_run(plan, cfg, "archive", dry_run=dry_run, yes=yes)
+        if not idle:
+            return
+    picked = ask_about_idle(idle, clean=clean, dry_run=dry_run, yes=yes)
+    plan.moves += ops.plan_archive(
+        picked, cfg, quarter=override, clean=clean, idle=True
+    )
+    if dry_run:
+        console.print("\n[dim]Dry run: nothing was changed.[/]")
+    elif plan.empty:
+        console.print("Nothing was changed.")
+    else:
+        run_plan(plan, cfg, "archive")
+
+
+def ask_about_idle(
+    courses: list[Course], *, clean: bool, dry_run: bool, yes: bool
+) -> list[Course]:
+    """Ask about each current course that hasn't changed in a while, and
+    return the ones to archive. ``--yes`` and ``--dry-run`` only list them."""
+    if not courses:
+        return []
+    day = today()
+    listed = ", ".join(f"{c.name} ({c.weeks_idle(day)} weeks)" for c in courses)
+    if dry_run:
+        console.print(
+            f"\n[dim]No recent changes, so archive will ask about: {listed}[/]"
+        )
+        return []
+    if yes:
+        it = "them" if len(courses) != 1 else "it"
+        console.print(
+            f"\n[dim]Left in place, though unchanged for a while: {listed}. "
+            f"Run without --yes to be asked about {it}.[/]"
+        )
+        return []
+    console.print()
+    picked = []
+    for c in courses:
+        # What the plan table would have warned about, had it been in the plan.
+        notes = []
+        if n := len(c.repo_problems):
+            notes.append(f"{n} repo{'s' if n != 1 else ''} with unsaved work")
+        if clean and c.cleanable_bytes:
+            notes.append(f"--clean deletes {human_size(c.cleanable_bytes)}")
+        extra = f" ({', '.join(notes)})" if notes else ""
+        question = (
+            f"{c.name} is from {c.quarter.code}, but nothing in it has changed "
+            f"in {c.weeks_idle(day)} weeks{extra}. Archive it?"
+        )
+        if typer.confirm(question, default=False):
+            picked.append(c)
+    return picked
 
 
 QuarterArg = Annotated[
@@ -408,26 +487,71 @@ def rollover(
     confirm_and_run(plan, cfg, f"rollover {q.code}", dry_run=dry_run, yes=yes)
 
 
+# How undo describes the current courses archive asked about.
+IDLE_PART = "courses you chose to archive because nothing in them had changed in weeks"
+
+
 @app.command()
 def undo(dry_run: DryRun = False, yes: Yes = False) -> None:
-    """Undo the last archive, create, or rollover."""
+    """Undo the last archive, create, or rollover.
+
+    If an archive also moved current courses you said yes to (ones with no
+    recent changes), it asks about those separately from the past-quarter ones.
+    """
     cfg = load_config()
     entry = ops.last_undoable(cfg)
     if entry is None:
         console.print("Nothing to undo.")
         return
-    _, preview = ops.undo(cfg, dry_run=True, show=tilde)
-    console.print(f"Undo [bold]{entry.command}[/] from {entry.time}:")
-    for step in preview:
-        mark = "[green]•[/]" if step.ok else "[yellow]![/]"
-        console.print(f"  {mark} {step.message}")
+    past = ops.has_pending(entry, idle=False)
+    idle = ops.has_pending(entry, idle=True)
+    if not (past and idle):
+        title = f" ({IDLE_PART})" if idle else ""
+        console.print(f"Undo [bold]{entry.command}[/] from {entry.time}{title}:")
+        print_undo_preview(cfg)
+        if dry_run:
+            console.print("\n[dim]Dry run: nothing was changed.[/]")
+            return
+        if not yes:
+            go_ahead_or_exit()
+        _, steps = ops.undo(cfg, show=tilde)
+        report_undo(steps)
+        return
+
+    console.print(f"Undo [bold]{entry.command}[/] from {entry.time}, in two parts.")
+    answers: list[bool] = []
+    for n, (part_is_idle, title) in enumerate(
+        [(False, "Courses from past quarters"), (True, IDLE_PART.capitalize())], 1
+    ):
+        console.print(f"\n{n}. {title}:")
+        print_undo_preview(cfg, idle=part_is_idle)
+        if not dry_run:
+            answers.append(yes or typer.confirm("Undo these?", default=False))
     if dry_run:
         console.print("\n[dim]Dry run: nothing was changed.[/]")
         return
-    if not yes and not typer.confirm("\nGo ahead?", default=False):
+    if not any(answers):
         console.print("Cancelled. Nothing was changed.")
         raise typer.Exit(1)
-    _, steps = ops.undo(cfg, show=tilde)
+    # Both parts, or just the one that got a yes.
+    which = None if all(answers) else answers[1]
+    _, steps = ops.undo(cfg, show=tilde, idle=which)
+    report_undo(steps)
+    if which is not None:
+        console.print(
+            "[dim]The other part stays archived; "
+            "new-quarter undo will offer it again.[/]"
+        )
+
+
+def print_undo_preview(cfg: Config, *, idle: bool | None = None) -> None:
+    _, preview = ops.undo(cfg, dry_run=True, show=tilde, idle=idle)
+    for step in preview:
+        mark = "[green]•[/]" if step.ok else "[yellow]![/]"
+        console.print(f"  {mark} {step.message}")
+
+
+def report_undo(steps: list[ops.UndoStep]) -> None:
     problems = [s for s in steps if not s.ok]
     if problems:
         console.print(

@@ -71,6 +71,17 @@ class Course:
     def repo_problems(self) -> list[tuple[RepoStatus, list[str]]]:
         return [(r, r.problems) for r in self.repos if r.problems]
 
+    def weeks_idle(self, today: date) -> int:
+        """Whole weeks since anything in the folder changed.
+
+        The count starts no earlier than the first day of the course's
+        quarter, so folders made over the break aren't idle in week 2.
+        """
+        since = self.quarter.start
+        if self.last_activity is not None:
+            since = max(since, self.last_activity.date())
+        return max(0, (today - since).days // 7)
+
 
 def normalize(name: str) -> str:
     """Compare course names loosely: ``dsc 40b`` matches ``DSC40B``."""

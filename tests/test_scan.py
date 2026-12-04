@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from conftest import git, touch
@@ -7,6 +7,7 @@ from new_quarter.config import Config
 from new_quarter.quarters import Quarter, Term
 from new_quarter.scan import (
     MARKER,
+    Course,
     find_course_dirs,
     normalize,
     repo_status,
@@ -151,3 +152,20 @@ def test_tree_size(tmp_path: Path) -> None:
     touch(tmp_path / "a" / "b.txt", "2026-01-01", "12345")
     touch(tmp_path / "a" / "c" / "d.txt", "2026-01-01", "123")
     assert tree_size(tmp_path / "a") == 8
+
+
+def test_weeks_idle_counts_from_last_change(desktop: Config) -> None:
+    course = scan_course(desktop.classes_dir / "DSC140a", desktop, today=TODAY)
+    assert course.weeks_idle(TODAY) == 9  # last change Oct 2
+
+
+def test_weeks_idle_starts_no_earlier_than_the_quarter() -> None:
+    # Made over winter break, then nothing changed in it.
+    wi27 = Quarter(2027, Term.WI)
+    made = datetime(2026, 12, 10)
+    course = Course("DSC148", Path("DSC148"), wi27, "marker", made, size=0)
+    assert course.weeks_idle(date(2027, 1, 20)) == 2
+    assert course.weeks_idle(date(2027, 2, 15)) == 6
+    empty = Course("DSC148", Path("DSC148"), wi27, "folder", None, size=0)
+    assert empty.weeks_idle(date(2027, 2, 15)) == 6
+    assert empty.weeks_idle(date(2026, 12, 20)) == 0  # quarter hasn't started

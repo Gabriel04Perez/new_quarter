@@ -27,8 +27,10 @@ def test_load_values(tmp_path: Path) -> None:
         'archive_name = "{code}"\n'
         'template = ["hw", "notes"]\n'
         "summer_sessions = true\n"
+        "idle_weeks = 3\n"
     )
     cfg = config.load(path)
+    assert cfg.idle_weeks == 3
     assert cfg.classes_dir == Path.home() / "classes"
     assert cfg.archive_dir == Path("/tmp/archive")
     assert cfg.archive_name == "{code}"
@@ -44,6 +46,9 @@ def test_load_values(tmp_path: Path) -> None:
         ("classes_dir = 3", "must be a string"),
         ("template = ['hw', 3]", "list of strings"),
         ("summer_sessions = 'yes'", "true or false"),
+        ("idle_weeks = -1", "whole number"),
+        ("idle_weeks = 2.5", "whole number"),
+        ("idle_weeks = true", "whole number"),
         ("course_pattern = '(['", "valid regex"),
         ("archive_name = '{semester}'", "unknown field"),
         ("archive_name = '{year}/{term}'", "single, non-empty"),

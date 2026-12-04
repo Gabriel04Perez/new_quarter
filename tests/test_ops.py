@@ -267,3 +267,11 @@ def test_damaged_history_lines_are_skipped(desktop: Config) -> None:
         f.write('{"id": "half-writt\n')
     entry = ops.last_undoable(desktop)
     assert entry is not None and entry.command == "archive"
+
+
+def test_idle_courses_are_current_and_unchanged(desktop: Config) -> None:
+    courses = scanned(desktop)
+    # DSC20 and DSC40B are idle too, but they're from past quarters.
+    assert [c.name for c in ops.idle_courses(courses, FA26, TODAY, 5)] == ["DSC140a"]
+    assert ops.idle_courses(courses, FA26, TODAY, 10) == []
+    assert ops.idle_courses(courses, FA26, TODAY, 0) == []

@@ -46,10 +46,10 @@ the confirmation prompt.
 | Command | What it does |
 |---|---|
 | `new-quarter` / `status` | Lists each course folder with its quarter, how that was decided, last change, size, rebuildable space, and git repos with uncommitted or unpushed work. `-v` lists the git details for every course, not just old ones. |
-| `archive [COURSE...]` | Moves courses to `<archive>/<quarter>/<course>`. With no names, it moves every course from a past quarter. `--all` moves every course, `--quarter SP26` overrides the guessed quarter, and `--clean` deletes rebuildable folders first. It never overwrites: a second `DSC20` becomes `DSC20 (2)`. |
+| `archive [COURSE...]` | Moves courses to `<archive>/<quarter>/<course>`. With no names, it shows the plan for every course from a past quarter and asks to go ahead. Then it asks about each course from this quarter that hasn't changed in 5 weeks (a class you dropped, say). `--yes` and `--dry-run` only list those. `--all` moves every course, `--quarter SP26` overrides the guessed quarter, and `--clean` deletes rebuildable folders first. It never overwrites: a second `DSC20` becomes `DSC20 (2)`. |
 | `create QUARTER COURSE...` | Makes course folders from your template (by default `HW/ Labs/ Lectures/ Notes/ Projects/` plus a `COURSE.md` for links and grading weights). Skips courses that already exist. |
 | `rollover QUARTER COURSE...` | Archives every course not listed and creates the listed ones that don't exist yet. Listed courses that already exist (a two-quarter sequence) stay put, and so do courses passed with `--keep` (an incomplete). |
-| `undo` | Reverses the last `archive`, `create`, or `rollover`, one command at a time. New folders are removed only if nothing in them changed, and nothing is ever moved on top of an existing folder. Folders deleted by `--clean` can't come back (rebuild them with `uv sync`). |
+| `undo` | Reverses the last `archive`, `create`, or `rollover`, one command at a time. If that archive also moved idle courses you said yes to, it asks about the past-quarter courses and the idle ones separately. New folders are removed only if nothing in them changed, and nothing is ever moved on top of an existing folder. Folders deleted by `--clean` can't come back (rebuild them with `uv sync`). |
 | `where COURSE` | Prints the path to a course folder: the current one first, then archived ones newest first, including classes you filed away by hand. Matching ignores case and spaces (`dsc 40b` finds `DSC40B`). `--all` prints every match. |
 | `tree` | Shows the archive grouped by quarter. |
 | `init` | Writes a commented config file and reports which folders it thinks are courses. |
@@ -91,6 +91,7 @@ template = ["HW", "Labs", "Lectures", "Notes", "Projects"]
 #   {{course}}, {{quarter}}, {{code}} in its .md/.txt files are filled in
 clean = [".venv", "venv", "__pycache__", ".ipynb_checkpoints", "node_modules"]
 summer_sessions = false
+idle_weeks = 5                            # archive asks about current courses idle this long; 0 = never
 ```
 
 `course_pattern` decides which folders in `classes_dir` are courses.

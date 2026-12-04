@@ -204,10 +204,10 @@ $ new-quarter where dsc --all     <span class="c"># every match, current ones fi
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>new-quarter</code>, <code>status [-v]</code></td><td>Course folders with their quarter, how it was decided, last change, size, rebuildable space, and unsaved git work.</td></tr>
-  <tr><td><code>archive [COURSE...]</code></td><td>Archive past-quarter classes, or the ones named. <code>--all</code>, <code>--quarter Q</code>, <code>--clean</code>, <code>--dry-run</code>, <code>--yes</code>.</td></tr>
+  <tr><td><code>archive [COURSE...]</code></td><td>Archive past-quarter classes, or the ones named. Asks about current classes with no changes in 5 weeks. <code>--all</code>, <code>--quarter Q</code>, <code>--clean</code>, <code>--dry-run</code>, <code>--yes</code>.</td></tr>
   <tr><td><code>create QUARTER COURSE...</code></td><td>Make new course folders from the template. Skips ones that exist.</td></tr>
   <tr><td><code>rollover QUARTER COURSE...</code></td><td>Archive everything not listed, create the rest. <code>--keep COURSE</code>, <code>--clean</code>, <code>--dry-run</code>, <code>--yes</code>.</td></tr>
-  <tr><td><code>undo</code></td><td>Reverse the last archive, create, or rollover. <code>--dry-run</code> previews it.</td></tr>
+  <tr><td><code>undo</code></td><td>Reverse the last archive, create, or rollover. Asks separately about idle classes you chose to archive. <code>--dry-run</code> previews it.</td></tr>
   <tr><td><code>where COURSE [--all]</code></td><td>Print the path to a class folder. Case and spaces don't matter.</td></tr>
   <tr><td><code>tree</code></td><td>The archive, grouped by quarter.</td></tr>
   <tr><td><code>init</code></td><td>Write a commented config file and report which folders look like courses.</td></tr>
@@ -240,7 +240,8 @@ ignore = ["CSE 11"]                       <span class="c"># course names to leav
 template = ["HW", "Labs", "Lectures", "Notes", "Projects"]
 <span class="c"># template_dir = "~/Documents/School/_template"   # or copy a whole folder</span>
 clean = [".venv", "venv", "__pycache__", ".ipynb_checkpoints", "node_modules"]
-summer_sessions = false                   <span class="c"># true if you take summer classes</span></code></pre>
+summer_sessions = false                   <span class="c"># true if you take summer classes</span>
+idle_weeks = 5                            <span class="c"># ask about current classes idle this long; 0 = never</span></code></pre>
 <p><code>{subject}</code> matches any of UCSD's
   <a href="https://blink.ucsd.edu/instructors/courses/schedule-of-classes/subject-codes.html">subject
   codes</a>, in any case, so <code>cse100</code> and <code>LIGN 101</code>

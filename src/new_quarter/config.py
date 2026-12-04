@@ -59,6 +59,7 @@ class Config:
     template_dir: Path | None = None
     clean: list[str] = field(default_factory=lambda: list(DEFAULT_CLEAN))
     summer_sessions: bool = False
+    idle_weeks: int = 5
     path: Path | None = None  # the file this was loaded from, if any
 
     @property
@@ -110,6 +111,7 @@ def from_dict(data: dict[str, Any]) -> Config:
         "template_dir",
         "clean",
         "summer_sessions",
+        "idle_weeks",
     }
     if unknown := sorted(set(data) - known):
         raise ConfigError(f"unknown setting(s): {', '.join(unknown)}")
@@ -131,6 +133,12 @@ def from_dict(data: dict[str, Any]) -> Config:
         if not isinstance(data["summer_sessions"], bool):
             raise ConfigError("summer_sessions must be true or false")
         cfg.summer_sessions = data["summer_sessions"]
+    if "idle_weeks" in data:
+        value = data["idle_weeks"]
+        # bool is a subclass of int, so `idle_weeks = true` would sneak through.
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ConfigError("idle_weeks must be a whole number, 0 or more")
+        cfg.idle_weeks = value
 
     _validate(cfg)
     return cfg
@@ -242,4 +250,8 @@ clean = {_toml_list(cfg.clean)}
 # Set to true if you take summer classes. When false, files touched over the
 # summer count toward Spring.
 summer_sessions = {"true" if cfg.summer_sessions else "false"}
+
+# `archive` also asks about courses from this quarter that nothing has changed
+# in for this many weeks, like a class you dropped. 0 turns that off.
+idle_weeks = {cfg.idle_weeks}
 """

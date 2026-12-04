@@ -34,6 +34,7 @@ class Move:
     dst: Path
     quarter: Quarter
     clean: bool = False
+    idle: bool = False  # a current course archive asked about, not a past one
 
     @property
     def src(self) -> Path:
@@ -84,12 +85,24 @@ def select(courses: list[Course], names: list[str]) -> list[Course]:
     return picked
 
 
+def idle_courses(
+    courses: list[Course], now: Quarter, today: date, weeks: int
+) -> list[Course]:
+    """Courses from ``now`` that haven't changed in ``weeks`` weeks, like a class
+    you dropped. Past-quarter courses are left out, since they get archived
+    anyway. ``weeks=0`` turns this off."""
+    if weeks <= 0:
+        return []
+    return [c for c in courses if c.quarter >= now and c.weeks_idle(today) >= weeks]
+
+
 def plan_archive(
     courses: list[Course],
     cfg: Config,
     *,
     quarter: Quarter | None = None,
     clean: bool = False,
+    idle: bool = False,
 ) -> list[Move]:
     """Work out where each course goes: ``<archive>/<quarter>/<course>``."""
     moves: list[Move] = []
@@ -100,7 +113,7 @@ def plan_archive(
             cfg.archive_dir / q.folder_name(cfg.archive_name), c.name, taken
         )
         taken.add(dst)
-        moves.append(Move(course=c, dst=dst, quarter=q, clean=clean))
+        moves.append(Move(course=c, dst=dst, quarter=q, clean=clean, idle=idle))
     return moves
 
 
@@ -344,7 +357,12 @@ def execute(
                     if path.exists():
                         shutil.rmtree(path)
                         entry.actions.append(
-                            {"type": "clean", "path": str(path), "bytes": size}
+                            {
+                                "type": "clean",
+                                "path": str(path),
+                                "bytes": size,
+                                "idle": move.idle,
+                            }
                         )
             old_marker_file = move.src / MARKER
             old_marker = (
@@ -362,6 +380,7 @@ def execute(
                     "dst": str(move.dst),
                     "made_parent": not parent_existed,
                     "old_marker": old_marker,
+                    "idle": move.idle,
                 }
             )
             (move.dst / MARKER).write_text(
@@ -402,24 +421,51 @@ def last_undoable(cfg: Config) -> Entry | None:
     return None
 
 
+def _pending(entry: Entry, idle: bool | None) -> list[int]:
+    """Indexes of the entry's actions not undone yet. ``idle=True`` keeps just
+    the current courses archive asked about, ``False`` everything else, and
+    ``None`` all of them."""
+    return [
+        i
+        for i, a in enumerate(entry.actions)
+        if not a.get("undone") and (idle is None or a.get("idle", False) == idle)
+    ]
+
+
+def has_pending(entry: Entry, *, idle: bool) -> bool:
+    return bool(_pending(entry, idle))
+
+
 def undo(
-    cfg: Config, *, dry_run: bool = False, show: Callable[[Path], str] = str
+    cfg: Config,
+    *,
+    dry_run: bool = False,
+    show: Callable[[Path], str] = str,
+    idle: bool | None = None,
 ) -> tuple[Entry | None, list[UndoStep]]:
     """Reverse the most recent command that hasn't been undone yet.
 
-    ``show`` formats paths for the returned messages.
+    ``idle`` undoes just one part of an archive (see ``_pending``). The other
+    part stays undoable, so the next undo offers it again. ``show`` formats
+    paths for the returned messages.
     """
     entry = last_undoable(cfg)
     if entry is None:
         return None, []
+    picked = _pending(entry, idle)
     steps = [
-        _undo_action(a, dry_run=dry_run, show=show) for a in reversed(entry.actions)
+        _undo_action(entry.actions[i], dry_run=dry_run, show=show)
+        for i in reversed(picked)
     ]
     if not dry_run:
+        stamp = _now()
         entries = read_history(cfg)
         for e in entries:
             if e.id == entry.id and e.undone is None:
-                e.undone = _now()
+                for i in picked:
+                    e.actions[i]["undone"] = stamp
+                if not _pending(e, None):
+                    e.undone = stamp
         _write_history(cfg, entries)
     return entry, steps
 
