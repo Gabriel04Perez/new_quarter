@@ -12,8 +12,8 @@ pushed, and it can undo its last change.
 Install it with uv, either into a project or as a standalone tool:
 
 ```bash
-uv add "git+https://github.com/Gabriel04Perez/new-quarter.git"
-uv tool install "git+https://github.com/Gabriel04Perez/new-quarter.git"
+uv add "git+https://github.com/Gabriel04Perez/new_quarter.git"
+uv tool install "git+https://github.com/Gabriel04Perez/new_quarter.git"
 ```
 
 Then, at the end of a quarter:
@@ -105,4 +105,4 @@ uv run ruff check && uv run ruff format --check
 uv run python scripts/screenshots.py   # regenerate docs/images/*.svg
 ```
 
-Documentation site: <https://gabriel04perez.github.io/new-quarter/>
+Documentation site: <https://gabriel04perez.github.io/new_quarter/>
