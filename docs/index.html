@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>new-quarter: archive last quarter's classes, set up this quarter's</title>
+<meta name="description" content="A command-line tool that archives last quarter's class folders by quarter and sets up folders for the new quarter, with git warnings and undo.">
+<style>
+  :root {
+    --ink: #1d2430;
+    --muted: #5b6573;
+    --line: #e3e7ee;
+    --bg: #ffffff;
+    --soft: #f5f7fa;
+    --accent: #1f6feb;
+    --code-bg: #272822;
+    --code-ink: #f1f1ec;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 0 24px 64px; }
+  header { padding: 56px 0 28px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  h1 { font-size: 44px; line-height: 1.1; margin: 0 0 12px; letter-spacing: -0.02em; }
+  h1 code { font-size: inherit; background: none; padding: 0; }
+  .tagline { font-size: 21px; color: var(--muted); margin: 0 0 24px; max-width: 40em; }
+  .links { display: flex; gap: 12px; flex-wrap: wrap; }
+  .button {
+    display: inline-block; padding: 9px 16px; border-radius: 8px;
+    text-decoration: none; font-weight: 600; font-size: 15px;
+    border: 1px solid var(--line); color: var(--ink); background: var(--soft);
+  }
+  .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  h2 { font-size: 27px; margin: 48px 0 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 19px; margin: 32px 0 8px; }
+  p, li { max-width: 46em; }
+  a { color: var(--accent); }
+  code {
+    font: 0.88em/1.4 "SF Mono", Menlo, Consolas, monospace;
+    background: var(--soft); padding: 2px 5px; border-radius: 4px;
+  }
+  pre {
+    background: var(--code-bg); color: var(--code-ink);
+    padding: 16px 18px; border-radius: 10px; overflow-x: auto;
+    font: 14.5px/1.55 "SF Mono", Menlo, Consolas, monospace;
+  }
+  pre code { background: none; padding: 0; color: inherit; font: inherit; }
+  pre .c { color: #9b9d8f; }
+  figure { margin: 20px 0 28px; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 10px;
+    box-shadow: 0 6px 24px rgba(20, 30, 50, 0.16); }
+  figcaption { color: var(--muted); font-size: 15px; margin-top: 10px; }
+  .step { display: flex; gap: 14px; align-items: baseline; margin-top: 40px; }
+  .step .n {
+    flex: none; width: 30px; height: 30px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 700; font-size: 15px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .step h3 { margin: 0; }
+  .problem { background: var(--soft); border: 1px solid var(--line); border-radius: 10px;
+    padding: 4px 22px; margin: 20px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 15.5px; margin: 12px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; background: var(--soft); }
+  td:first-child { white-space: nowrap; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 16px 0; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card strong { display: block; margin-bottom: 4px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1><code>new-quarter</code></h1>
+  <p class="tagline">A command-line tool that moves last quarter's class folders
+    into an archive, sorted by quarter, and sets up folders for the new quarter.
+    It warns about unpushed git work first and can undo its last change.</p>
+  <div class="links">
+    <a class="button primary" href="https://github.com/Gabriel04Perez/new-quarter">Source on GitHub</a>
+    <a class="button" href="#install">Install</a>
+    <a class="button" href="#walkthrough">Walkthrough</a>
+  </div>
+</header>
+
+<h2>The problem</h2>
+<p>I keep one folder per class on my Desktop: <code>DSC100</code>,
+  <code>DSC140a</code>, <code>DSC190</code>, and so on. That works during the
+  quarter, but I never clean up at the end of one. By Fall 2026 my Desktop
+  still had <code>DSC20</code> from Winter and <code>DSC40B</code> and
+  <code>DSC80</code> from Spring, mixed in with the six classes I was actually
+  taking. The few classes I did put away ended up in
+  <code>~/Documents/School</code> under whatever name I came up with at the
+  time.</p>
+
+<div class="problem">
+  <p>Cleaning up by hand means:</p>
+  <ul>
+    <li>remembering which quarter each folder was from;</li>
+    <li>noticing which homework repos still have commits I never pushed, before
+      I forget about them for good;</li>
+    <li>deleting <code>.venv</code> and <code>node_modules</code> folders that
+      take hundreds of megabytes and break anyway when moved;</li>
+    <li>and making the same five subfolders for every new class.</li>
+  </ul>
+</div>
+
+<p><code>new-quarter</code> does all of that with one command and asks before
+  changing anything. It also logs every change, so a wrong guess is one
+  <code>new-quarter undo</code> away from being fixed.</p>
+
+<h2 id="install">Install</h2>
+<p>It's a Python package managed with <a href="https://docs.astral.sh/uv/">uv</a>
+  and runs on Python 3.11 or newer. Add it to a project, or install it as a
+  standalone command:</p>
+<pre><code>uv add "git+https://github.com/Gabriel04Perez/new-quarter.git"
+uv tool install "git+https://github.com/Gabriel04Perez/new-quarter.git"</code></pre>
+<p>By default it looks for classes in <code>~/Desktop</code> and archives them
+  to <code>~/Documents/School</code>. To change that, run
+  <code>new-quarter init</code> and edit the config file it writes (see
+  <a href="#config">Configuration</a>).</p>
+
+<h2 id="walkthrough">Walkthrough: the end of Fall 2026</h2>
+<p>The screenshots below are real output from a demo Desktop set up like mine.
+  The script that makes them,
+  <a href="https://github.com/Gabriel04Perez/new-quarter/blob/main/scripts/screenshots.py"><code>scripts/screenshots.py</code></a>,
+  is in the repo.</p>
+
+<div class="step"><span class="n">1</span><h3>See where things stand</h3></div>
+<p>Running <code>new-quarter</code> with no command scans every course folder
+  and shows which quarter it's from, how that was decided, how much space
+  rebuildable folders take, and which git repos have work that isn't saved
+  anywhere else.</p>
+<figure>
+  <img src="images/status.svg" alt="new-quarter status: a table of nine course folders. DSC20 (WI26), DSC40B and DSC80 (SP26) are flagged as past quarter; two git repos have unsaved work.">
+  <figcaption>Three classes are from past quarters. <code>DSC40B</code> and
+    <code>DSC80</code> were recognized by name from
+    <code>DSC40B_SP26_STARTERCODE</code> and <code>dsc80-2026-sp</code>, and
+    <code>DSC20</code> by the date of its last changed file.</figcaption>
+</figure>
+
+<div class="step"><span class="n">2</span><h3>Archive the old classes</h3></div>
+<p><code>new-quarter archive</code> moves every past-quarter class to
+  <code>~/Documents/School/&lt;quarter&gt;/&lt;course&gt;</code>. It shows the
+  plan first, points out unpushed work, and waits for a yes (unless you pass
+  <code>--yes</code>). <code>--clean</code> also deletes rebuildable folders,
+  and <code>--dry-run</code> shows the plan without changing anything.</p>
+<pre><code>new-quarter archive --dry-run       <span class="c"># just show the plan</span>
+new-quarter archive --clean         <span class="c"># do it, freeing space from .venv etc.</span>
+new-quarter archive DSC190 -q FA26  <span class="c"># archive specific courses, choose the quarter</span></code></pre>
+<figure>
+  <img src="images/archive.svg" alt="new-quarter archive --clean --yes: three courses moved into 2026-1 Winter and 2026-2 Spring, 181 MB of .venv deleted, with a warning about two repos with unpushed work.">
+</figure>
+
+<div class="step"><span class="n">3</span><h3>Start the next quarter</h3></div>
+<p>Once I know my Winter classes, <code>rollover</code> does the whole
+  changeover. It archives every class I didn't list and creates folders for
+  the new ones. A class I list that already has a folder (like the second half
+  of a sequence) stays where it is, and so does any class passed with
+  <code>--keep</code>.</p>
+<figure>
+  <img src="images/rollover.svg" alt="new-quarter rollover WI27 DSC148 DSC180A COGS108 --keep DSC190: five Fall courses archived, three Winter course folders created, DSC190 kept.">
+</figure>
+<p>Each new folder gets <code>HW/</code>, <code>Labs/</code>,
+  <code>Lectures/</code>, <code>Notes/</code> and <code>Projects/</code>, plus a
+  <code>COURSE.md</code> with spots for the course website, Canvas, Gradescope,
+  the discussion board, office hours and grading weights. You can set your own
+  folder list, or point <code>template_dir</code> at a folder to copy for
+  every new class. <code>new-quarter create WI27 DSC148</code> makes folders
+  without archiving anything.</p>
+
+<div class="step"><span class="n">4</span><h3>Find things later</h3></div>
+<p><code>tree</code> shows the archive by quarter. <code>where</code> prints a
+  class's path, current or archived, so you can <code>cd</code> straight to
+  it. It also finds classes I filed away by hand before this tool existed,
+  like <code>MATH 183</code>.</p>
+<figure>
+  <img src="images/tree.svg" alt="new-quarter tree: ~/Documents/School with 2026-1 Winter (DSC20), 2026-2 Spring (DSC40B, DSC80), and 2026-5 Fall (five courses).">
+</figure>
+<pre><code>$ cd "$(new-quarter where dsc 40b)"
+$ pwd
+/Users/me/Documents/School/2026-2 Spring/DSC40B
+
+$ new-quarter where dsc --all     <span class="c"># every match, current ones first</span></code></pre>
+
+<div class="step"><span class="n">5</span><h3>Undo</h3></div>
+<p>Every change is written to a history file as it happens, so
+  <code>new-quarter undo</code> can reverse the last command, even one that
+  failed partway through. Undo is careful: it removes a new course folder only
+  if nothing in it has changed, and it never moves a folder on top of one
+  that's already there.</p>
+<figure>
+  <img src="images/undo.svg" alt="new-quarter undo --yes: removes the three new course folders and moves five courses back to the Desktop.">
+</figure>
+
+<h2>All commands</h2>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>new-quarter</code>, <code>status [-v]</code></td><td>Course folders with their quarter, how it was decided, last change, size, rebuildable space, and unsaved git work.</td></tr>
+  <tr><td><code>archive [COURSE...]</code></td><td>Archive past-quarter classes, or the ones named. <code>--all</code>, <code>--quarter Q</code>, <code>--clean</code>, <code>--dry-run</code>, <code>--yes</code>.</td></tr>
+  <tr><td><code>create QUARTER COURSE...</code></td><td>Make new course folders from the template. Skips ones that exist.</td></tr>
+  <tr><td><code>rollover QUARTER COURSE...</code></td><td>Archive everything not listed, create the rest. <code>--keep COURSE</code>, <code>--clean</code>, <code>--dry-run</code>, <code>--yes</code>.</td></tr>
+  <tr><td><code>undo</code></td><td>Reverse the last archive, create, or rollover. <code>--dry-run</code> previews it.</td></tr>
+  <tr><td><code>where COURSE [--all]</code></td><td>Print the path to a class folder. Case and spaces don't matter.</td></tr>
+  <tr><td><code>tree</code></td><td>The archive, grouped by quarter.</td></tr>
+  <tr><td><code>init</code></td><td>Write a commented config file and report which folders look like courses.</td></tr>
+</table>
+
+<h2>How it decides which quarter a class is from</h2>
+<p>Quarters follow UCSD's calendar and codes: <code>WI</code>,
+  <code>SP</code>, <code>S1</code>, <code>S2</code> and <code>FA</code> plus a
+  year, so <code>FA26</code> is Fall 2026. Commands also accept
+  <code>fall 2026</code>, <code>2026-fa</code> or <code>Winter27</code>. For
+  each folder, <code>new-quarter</code> uses the first of these clues it finds:</p>
+<div class="grid">
+  <div class="card"><strong>1. Marker</strong><p>A small <code>.new-quarter.toml</code> written by <code>create</code> and <code>archive</code>.</p></div>
+  <div class="card"><strong>2. Name</strong><p>A term code in a file or folder name near the top, like <code>DSC40B_SP26_STARTERCODE</code> or <code>dsc80-2026-sp</code>. Look-alikes such as <code>Spotify</code> or <code>sp500.csv</code> don't count.</p></div>
+  <div class="card"><strong>3. Activity</strong><p>The date of the most recently changed file, ignoring <code>.DS_Store</code>, <code>.git</code> and caches. Finals week and the break after it count toward the quarter that just ended.</p></div>
+</div>
+<p>The <em>current</em> quarter comes from today's date, or from a later
+  quarter you've already started with <code>create</code> or
+  <code>rollover</code>. So after rolling over during winter break, Winter
+  counts as the current quarter.</p>
+
+<h2 id="config">Configuration</h2>
+<p><code>new-quarter init</code> writes
+  <code>~/.config/new-quarter/config.toml</code>. Every setting is optional:</p>
+<pre><code>classes_dir = "~/Desktop"                 <span class="c"># where current classes live</span>
+archive_dir = "~/Documents/School"        <span class="c"># where old ones go</span>
+archive_name = "{year}-{index} {season}"  <span class="c"># "2026-5 Fall"; also {code} {term} {yy}</span>
+course_pattern = '^[A-Za-z]{2,5} ?\d{1,3}[A-Za-z]{0,2}$'   <span class="c"># DSC40B, "COGS 108"</span>
+ignore = ["Week 10"]                      <span class="c"># matches the pattern but isn't a course</span>
+template = ["HW", "Labs", "Lectures", "Notes", "Projects"]
+<span class="c"># template_dir = "~/Documents/School/_template"   # or copy a whole folder</span>
+clean = [".venv", "venv", "__pycache__", ".ipynb_checkpoints", "node_modules"]
+summer_sessions = false                   <span class="c"># true if you take summer classes</span></code></pre>
+
+<h2>How it's built</h2>
+<p>Python with <a href="https://typer.tiangolo.com/">Typer</a> for the
+  command line and <a href="https://rich.readthedocs.io/">Rich</a> for the
+  tables and colors, packaged with uv. The code is split into modules for
+  quarters, scanning, planning and running changes, and lookups, all
+  type-checked with mypy in strict mode. More than 130 pytest tests cover it,
+  including ones that build real git repos to check the unpushed-work warnings
+  and end-to-end runs of every command. GitHub Actions runs the tests, ruff
+  and mypy on macOS and Linux with Python 3.11 and 3.14.</p>
+
+<footer>
+  <p><a href="https://github.com/Gabriel04Perez/new-quarter">github.com/Gabriel04Perez/new-quarter</a>
+    · Built for the DSC 190 (Tools of the Trade) final project, Fall 2026.</p>
+</footer>
+
+</main>
+</body>
+</html>
