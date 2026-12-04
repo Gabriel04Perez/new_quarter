@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import subjects
+
 DEFAULT_CONFIG_PATH = Path("~/.config/new-quarter/config.toml")
 
 DEFAULT_TEMPLATE = ["HW", "Labs", "Lectures", "Notes", "Projects"]
@@ -34,7 +36,8 @@ DEFAULT_CLEAN = [
 ]
 
 # Matches course folders like DSC190, DSC40B, DSC140a, "MATH 183", "COGS 108".
-DEFAULT_COURSE_PATTERN = r"^[A-Za-z]{2,5} ?\d{1,3}[A-Za-z]{0,2}$"
+# {subject} is any UCSD subject code, so "Week 10" and "Lab 2" don't match.
+DEFAULT_COURSE_PATTERN = r"^{subject} ?\d{1,3}[A-Za-z]{0,2}$"
 
 
 class ConfigError(ValueError):
@@ -66,7 +69,7 @@ class Config:
     def is_course_name(self, name: str) -> bool:
         if name.startswith(".") or name in self.ignore:
             return False
-        return re.match(self.course_pattern, name) is not None
+        return re.match(subjects.expand(self.course_pattern), name) is not None
 
 
 def config_path(explicit: Path | None = None) -> Path:
@@ -135,7 +138,7 @@ def from_dict(data: dict[str, Any]) -> Config:
 
 def _validate(cfg: Config) -> None:
     try:
-        re.compile(cfg.course_pattern)
+        re.compile(subjects.expand(cfg.course_pattern))
     except re.error as e:
         raise ConfigError(f"course_pattern is not a valid regex: {e}") from e
     try:
@@ -218,6 +221,9 @@ archive_dir = {_toml_str(_home_relative(cfg.archive_dir))}
 archive_name = {_toml_str(cfg.archive_name)}
 
 # A folder in classes_dir counts as a course if its name matches this regex.
+# {{subject}} stands for any UCSD subject code (DSC, MATH, COGS, ...) in any
+# case. For a code that isn't on new-quarter's list yet, write
+# (?:{{subject}}|ABC) instead; to allow any letters, use [A-Za-z]{{2,5}}.
 course_pattern = {_toml_raw(cfg.course_pattern)}
 
 # Folder names in classes_dir that are never courses, even if they match.

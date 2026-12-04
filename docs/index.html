@@ -235,12 +235,18 @@ $ new-quarter where dsc --all     <span class="c"># every match, current ones fi
 <pre><code>classes_dir = "~/Desktop"                 <span class="c"># where current classes live</span>
 archive_dir = "~/Documents/School"        <span class="c"># where old ones go</span>
 archive_name = "{year}-{index} {season}"  <span class="c"># "2026-5 Fall"; also {code} {term} {yy}</span>
-course_pattern = '^[A-Za-z]{2,5} ?\d{1,3}[A-Za-z]{0,2}$'   <span class="c"># DSC40B, "COGS 108"</span>
-ignore = ["Week 10"]                      <span class="c"># matches the pattern but isn't a course</span>
+course_pattern = '^{subject} ?\d{1,3}[A-Za-z]{0,2}$'   <span class="c"># DSC40B, "COGS 108"</span>
+ignore = ["CSE 11"]                       <span class="c"># course names to leave alone</span>
 template = ["HW", "Labs", "Lectures", "Notes", "Projects"]
 <span class="c"># template_dir = "~/Documents/School/_template"   # or copy a whole folder</span>
 clean = [".venv", "venv", "__pycache__", ".ipynb_checkpoints", "node_modules"]
 summer_sessions = false                   <span class="c"># true if you take summer classes</span></code></pre>
+<p><code>{subject}</code> matches any of UCSD's
+  <a href="https://blink.ucsd.edu/instructors/courses/schedule-of-classes/subject-codes.html">subject
+  codes</a>, in any case, so <code>cse100</code> and <code>LIGN 101</code>
+  count as courses but <code>Week 10</code> and <code>Lab 2</code> don't.
+  For a code newer than the list, write <code>(?:{subject}|ABC)</code>; at
+  another school, use <code>[A-Za-z]{2,5}</code>.</p>
 
 <h2>How it's built</h2>
 <p>Python with <a href="https://typer.tiangolo.com/">Typer</a> for the

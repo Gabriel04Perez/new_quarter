@@ -20,6 +20,7 @@ from typing import Any
 from .config import Config
 from .quarters import Quarter
 from .scan import MARKER, Course, normalize
+from .subjects import unknown_subject
 
 # ---------------------------------------------------------------------------
 # Plans
@@ -127,6 +128,12 @@ def plan_create(
         if not name or "/" in name or name.startswith("."):
             raise PlanError(f"{name!r} is not a usable folder name")
         if not cfg.is_course_name(name):
+            if code := unknown_subject(cfg.course_pattern, name):
+                raise PlanError(
+                    f"{code} isn't a UCSD subject code, so new-quarter wouldn't "
+                    f"recognize {name!r} as a course. If it's a new code, add it "
+                    "to course_pattern in your config."
+                )
             raise PlanError(
                 f"{name!r} doesn't look like a course name, so new-quarter "
                 "wouldn't recognize the folder later. Use a name like DSC148 "

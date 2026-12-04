@@ -84,14 +84,22 @@ different file. Every setting is optional:
 classes_dir = "~/Desktop"                 # where current classes live
 archive_dir = "~/Documents/School"        # where old ones go
 archive_name = "{year}-{index} {season}"  # "2026-5 Fall"; also {code} {term} {yy}
-course_pattern = '^[A-Za-z]{2,5} ?\d{1,3}[A-Za-z]{0,2}$'  # DSC40B, "COGS 108"
-ignore = ["Week 10"]                      # matches the pattern but isn't a course
+course_pattern = '^{subject} ?\d{1,3}[A-Za-z]{0,2}$'  # DSC40B, "COGS 108"
+ignore = ["CSE 11"]                       # course names to leave alone
 template = ["HW", "Labs", "Lectures", "Notes", "Projects"]
 # template_dir = "~/Documents/School/_template"  # or copy a whole folder;
 #   {{course}}, {{quarter}}, {{code}} in its .md/.txt files are filled in
 clean = [".venv", "venv", "__pycache__", ".ipynb_checkpoints", "node_modules"]
 summer_sessions = false
 ```
+
+`course_pattern` decides which folders in `classes_dir` are courses.
+`{subject}` in it matches any of UCSD's
+[subject codes](https://blink.ucsd.edu/instructors/courses/schedule-of-classes/subject-codes.html)
+(`DSC`, `MATH`, `LIGN`, `TDGE`, ...) in any case, so `cse100`, `DSC 40B`,
+and `LIGN 101` count but `Week 10` and `Lab 2` don't. If your department's
+code is newer than new-quarter's list, write `(?:{subject}|ABC)` in its
+place. At another school, use `[A-Za-z]{2,5}` to accept any letters.
 
 The undo history is stored in `<archive_dir>/.new-quarter/history.jsonl`.
 

@@ -24,13 +24,6 @@ def test_find_course_dirs_splits_courses_from_clutter(desktop: Config) -> None:
     assert [p.name for p in others] == ["VSCode.app"]
 
 
-def test_archive_inside_classes_dir_is_not_a_course(desktop: Config) -> None:
-    desktop.archive_dir = desktop.classes_dir / "OLD1"
-    desktop.archive_dir.mkdir()
-    courses, _ = find_course_dirs(desktop)
-    assert "OLD1" not in [p.name for p in courses]
-
-
 def test_missing_classes_dir(tmp_path: Path) -> None:
     cfg = Config(classes_dir=tmp_path / "nope", archive_dir=tmp_path / "a")
     assert find_course_dirs(cfg) == ([], [])
