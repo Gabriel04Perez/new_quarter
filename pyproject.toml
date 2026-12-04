@@ -22,6 +22,7 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]
 addopts = "--doctest-modules"
+pythonpath = ["tests"]
 
 [tool.mypy]
 strict = true
