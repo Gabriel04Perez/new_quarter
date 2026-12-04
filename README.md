@@ -1,3 +1,108 @@
 # new-quarter
 
-Archive last quarter's class folders and set up this quarter's.
+Every quarter my Desktop fills up with class folders I'm done with (`DSC20`,
+`DSC40B`, `DSC80`, ...) sitting next to the ones I'm using now. `new-quarter`
+works out which quarter each class folder is from, files the old ones away
+under `~/Documents/School/<quarter>/`, and sets up folders for next quarter's
+classes. Before anything moves, it warns about git repos with work that isn't
+pushed, and it can undo its last change.
+
+## Usage
+
+Install it with uv, either into a project or as a standalone tool:
+
+```bash
+uv add "git+https://github.com/Gabriel04Perez/new-quarter.git"
+uv tool install "git+https://github.com/Gabriel04Perez/new-quarter.git"
+```
+
+Then, at the end of a quarter:
+
+```bash
+new-quarter init                  # write ~/.config/new-quarter/config.toml
+new-quarter                       # every class folder, its quarter, unsaved git work
+new-quarter archive --dry-run     # preview moving past-quarter classes into the archive
+new-quarter archive --clean       # do it, deleting .venv/node_modules first (asks first)
+new-quarter rollover WI27 DSC148 DSC180A COGS108
+                                  # start Winter 2027: archive every class not listed,
+                                  # make folders for the new ones
+new-quarter undo                  # changed your mind? put the last change back
+```
+
+And any time:
+
+```bash
+new-quarter create WI27 DSC148    # just make a new course folder
+new-quarter tree                  # the archive, quarter by quarter
+cd "$(new-quarter where dsc40b)"  # jump to a class folder, archived or not
+```
+
+Every command takes `--help`. Commands that move things take `--dry-run` /
+`-n` to show the plan without changing anything, and `--yes` / `-y` to skip
+the confirmation prompt.
+
+### What each command does
+
+| Command | What it does |
+|---|---|
+| `new-quarter` / `status` | Lists each course folder with its quarter, how that was decided, last change, size, rebuildable space, and git repos with uncommitted or unpushed work. `-v` lists the git details for every course, not just old ones. |
+| `archive [COURSE...]` | Moves courses to `<archive>/<quarter>/<course>`. With no names, it moves every course from a past quarter. `--all` moves every course, `--quarter SP26` overrides the guessed quarter, and `--clean` deletes rebuildable folders first. It never overwrites: a second `DSC20` becomes `DSC20 (2)`. |
+| `create QUARTER COURSE...` | Makes course folders from your template (by default `HW/ Labs/ Lectures/ Notes/ Projects/` plus a `COURSE.md` for links and grading weights). Skips courses that already exist. |
+| `rollover QUARTER COURSE...` | Archives every course not listed and creates the listed ones that don't exist yet. Listed courses that already exist (a two-quarter sequence) stay put, and so do courses passed with `--keep` (an incomplete). |
+| `undo` | Reverses the last `archive`, `create`, or `rollover`, one command at a time. New folders are removed only if nothing in them changed, and nothing is ever moved on top of an existing folder. Folders deleted by `--clean` can't come back (rebuild them with `uv sync`). |
+| `where COURSE` | Prints the path to a course folder: the current one first, then archived ones newest first, including classes you filed away by hand. Matching ignores case and spaces (`dsc 40b` finds `DSC40B`). `--all` prints every match. |
+| `tree` | Shows the archive grouped by quarter. |
+| `init` | Writes a commented config file and reports which folders it thinks are courses. |
+
+### How it decides which quarter a folder is from
+
+Quarters use UCSD's codes: `WI`, `SP`, `S1`, `S2`, `FA` plus a two-digit year
+(`FA26` is Fall 2026). Commands also accept `fall 2026`, `2026-fa`, `Winter27`,
+and similar. For each course folder, `new-quarter` uses the first of these that
+works:
+
+1. **marker**: a `.new-quarter.toml` file, written by `create` and `archive`.
+2. **name**: a term code inside a file or folder name near the top, like
+   `DSC40B_SP26_STARTERCODE` or `dsc80-2026-sp`. It skips look-alikes such as
+   `Spotify` or `ps1`.
+3. **activity**: the date of the most recently changed file, ignoring
+   `.DS_Store`, `.git`, and rebuildable folders. Finals week and the break
+   after it count toward the quarter that just ended. Summer counts toward
+   Spring unless you set `summer_sessions = true`.
+
+The current quarter comes from today's date, or from the newest quarter you
+have already created folders for. So after a `rollover` during winter break,
+the new quarter counts as current.
+
+### Configuration
+
+`new-quarter init` writes `~/.config/new-quarter/config.toml`. Use
+`--config PATH` or the `NEW_QUARTER_CONFIG` environment variable to point at a
+different file. Every setting is optional:
+
+```toml
+classes_dir = "~/Desktop"                 # where current classes live
+archive_dir = "~/Documents/School"        # where old ones go
+archive_name = "{year}-{index} {season}"  # "2026-5 Fall"; also {code} {term} {yy}
+course_pattern = '^[A-Za-z]{2,5} ?\d{1,3}[A-Za-z]{0,2}$'  # DSC40B, "COGS 108"
+ignore = ["Week 10"]                      # matches the pattern but isn't a course
+template = ["HW", "Labs", "Lectures", "Notes", "Projects"]
+# template_dir = "~/Documents/School/_template"  # or copy a whole folder;
+#   {{course}}, {{quarter}}, {{code}} in its .md/.txt files are filled in
+clean = [".venv", "venv", "__pycache__", ".ipynb_checkpoints", "node_modules"]
+summer_sessions = false
+```
+
+The undo history is stored in `<archive_dir>/.new-quarter/history.jsonl`.
+
+### Development
+
+```bash
+uv sync
+uv run pytest                          # 130+ tests, including real git repos
+uv run mypy src tests scripts
+uv run ruff check && uv run ruff format --check
+uv run python scripts/screenshots.py   # regenerate docs/images/*.svg
+```
+
+Documentation site: <https://gabriel04perez.github.io/new-quarter/>
