@@ -21,7 +21,6 @@ from .scan import Course, find_course_dirs, human_size, scan
 
 app = typer.Typer(
     help="Archive last quarter's class folders and set up this quarter's.",
-    no_args_is_help=False,
     invoke_without_command=True,
     add_completion=False,
 )
@@ -268,7 +267,7 @@ def confirm_and_run(
         console.print("Cancelled. Nothing was changed.")
         raise typer.Exit(1)
     try:
-        ops.execute(plan, cfg, command, today=today(), on_step=None)
+        ops.execute(plan, cfg, command, today=today())
     except OSError as e:
         fail(
             f"{e}\nSteps that finished are logged; run `new-quarter undo` to reverse them."
@@ -319,6 +318,9 @@ def archive(
     cfg = load_config()
     override = parse_quarter(quarter) if quarter else None
     found = scan_or_fail(cfg)
+    if not found:
+        console.print(f"No course folders in {tilde(cfg.classes_dir)}.")
+        return
     now = current_quarter(cfg, found)
     try:
         if courses:
@@ -393,7 +395,7 @@ def rollover(
     cfg = load_config()
     q = parse_quarter(quarter)
     found = scan_or_fail(cfg)
-    now = current_quarter(cfg)
+    now = current_quarter(cfg, found)
     if q < now:
         fail(
             f"{q} is before the current quarter ({now}); did you mean {now.next().code}?"

@@ -322,7 +322,6 @@ def execute(
     command: str,
     *,
     today: date | None = None,
-    on_step: Callable[[str], None] | None = None,
 ) -> Entry:
     """Carry out a plan, logging each step as it succeeds.
 
@@ -331,7 +330,6 @@ def execute(
     """
     today = today or date.today()
     entry = Entry.start(command)
-    step = on_step or (lambda _msg: None)
     try:
         for move in plan.moves:
             if move.clean:
@@ -341,22 +339,15 @@ def execute(
                         entry.actions.append(
                             {"type": "clean", "path": str(path), "bytes": size}
                         )
-                        step(f"deleted {path.name} in {move.course.name}")
+            old_marker_file = move.src / MARKER
+            old_marker = (
+                old_marker_file.read_text() if old_marker_file.exists() else None
+            )
             parent_existed = move.dst.parent.exists()
             move.dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(move.src), str(move.dst))
-            marker = move.dst / MARKER
-            old_marker = marker.read_text() if marker.exists() else None
-            marker.write_text(
-                marker_text(
-                    {
-                        "course": move.course.name,
-                        "quarter": move.quarter.code,
-                        "archived": today.isoformat(),
-                        "archived_from": str(move.src),
-                    }
-                )
-            )
+            # Log the move before anything else can fail, so undo always
+            # knows about it.
             entry.actions.append(
                 {
                     "type": "move",
@@ -366,7 +357,16 @@ def execute(
                     "old_marker": old_marker,
                 }
             )
-            step(f"archived {move.course.name} → {move.dst}")
+            (move.dst / MARKER).write_text(
+                marker_text(
+                    {
+                        "course": move.course.name,
+                        "quarter": move.quarter.code,
+                        "archived": today.isoformat(),
+                        "archived_from": str(move.src),
+                    }
+                )
+            )
         for create in plan.creates:
             build_course(create, cfg, today)
             entry.actions.append(
@@ -376,7 +376,6 @@ def execute(
                     "files": _fingerprint(create.path),
                 }
             )
-            step(f"created {create.path}")
     finally:
         if entry.actions:
             _append_history(cfg, entry)
