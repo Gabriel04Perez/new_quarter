@@ -12,7 +12,9 @@ from rich.console import Console
 from rich.table import Table
 
 from . import config as config_mod
+from . import ops
 from .config import Config, ConfigError
+from .ops import Plan, PlanError
 from .quarters import Quarter, QuarterError
 from .scan import Course, human_size, scan
 
@@ -65,6 +67,13 @@ def tilde(path: Path) -> str:
         return "~/" + str(path.relative_to(Path.home()))
     except ValueError:
         return str(path)
+
+
+def relative(path: Path, base: Path) -> str:
+    try:
+        return str(path.relative_to(base))
+    except ValueError:
+        return tilde(path)
 
 
 def current_quarter(cfg: Config) -> Quarter:
@@ -169,6 +178,189 @@ def course_table(courses: list[Course], now: Quarter) -> Table:
             ", ".join(notes),
         )
     return table
+
+
+# ---------------------------------------------------------------------------
+# Shared options and plan display
+
+DryRun = Annotated[
+    bool,
+    typer.Option("--dry-run", "-n", help="Show what would happen, change nothing."),
+]
+Yes = Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")]
+Clean = Annotated[
+    bool,
+    typer.Option(
+        "--clean",
+        help="Delete rebuildable folders (.venv, __pycache__, ...) before archiving.",
+    ),
+]
+
+
+def scan_or_fail(cfg: Config) -> list[Course]:
+    if not cfg.classes_dir.is_dir():
+        fail(f"classes folder {tilde(cfg.classes_dir)} does not exist")
+    with console.status("Scanning class folders..."):
+        courses, _ = scan(cfg, today=today())
+    return courses
+
+
+def show_plan(plan: Plan, cfg: Config) -> None:
+    table = Table(box=None, pad_edge=False, show_header=False)
+    for _ in range(4):
+        table.add_column()
+    for m in plan.moves:
+        n = len(m.course.repo_problems)
+        note = f"[red]{n} repo{'s' if n != 1 else ''} unsaved[/]" if n else ""
+        table.add_row(
+            "[yellow]archive[/]",
+            f"[bold]{m.course.name}[/] [dim]{m.quarter.code}[/]",
+            f"→ {relative(m.dst, cfg.archive_dir)}",
+            note,
+        )
+    for c in plan.creates:
+        table.add_row(
+            "[green]create[/]",
+            f"[bold]{c.name}[/] [dim]{c.quarter.code}[/]",
+            f"→ {relative(c.path, cfg.classes_dir)}",
+            "",
+        )
+    for name in plan.kept:
+        table.add_row("[cyan]keep[/]", f"[bold]{name}[/]", "", "")
+    heads = []
+    if plan.moves:
+        heads.append(f"archive to [bold]{tilde(cfg.archive_dir)}[/]")
+    if plan.creates:
+        heads.append(f"create in [bold]{tilde(cfg.classes_dir)}[/]")
+    console.print(f"Plan ({', '.join(heads)}):" if heads else "Plan:")
+    console.print(table)
+
+    if plan.freed_bytes:
+        console.print(
+            f"\n--clean deletes {human_size(plan.freed_bytes)} of rebuildable folders "
+            f"({', '.join(sorted({p.name for m in plan.moves for p, _ in m.course.cleanable}))})."
+        )
+    risky = [m.course for m in plan.moves if m.course.repo_problems]
+    if risky:
+        console.print(
+            "\n[bold red]Heads up:[/] these repos have work that isn't pushed "
+            "anywhere. Archiving keeps it, but you may want to push first."
+        )
+        print_repo_problems(risky)
+
+
+def confirm_and_run(
+    plan: Plan, cfg: Config, command: str, *, dry_run: bool, yes: bool
+) -> None:
+    if plan.empty:
+        console.print("Nothing to do.")
+        return
+    show_plan(plan, cfg)
+    if dry_run:
+        console.print("\n[dim]Dry run: nothing was changed.[/]")
+        return
+    if not yes and not typer.confirm("\nGo ahead?", default=False):
+        console.print("Cancelled. Nothing was changed.")
+        raise typer.Exit(1)
+    try:
+        ops.execute(plan, cfg, command, today=today(), on_step=None)
+    except OSError as e:
+        fail(
+            f"{e}\nSteps that finished are logged; run `new-quarter undo` to reverse them."
+        )
+    done = []
+    if plan.moves:
+        done.append(f"archived {len(plan.moves)}")
+    if plan.creates:
+        done.append(f"created {len(plan.creates)}")
+    console.print(
+        f"\n[bold green]Done:[/] {' and '.join(done)} course folder"
+        f"{'s' if len(plan.moves) + len(plan.creates) != 1 else ''}. "
+        "Changed your mind? Run [bold]new-quarter undo[/]."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Commands that change things
+
+
+@app.command()
+def archive(
+    courses: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help="Courses to archive. Default: every course from a past quarter.",
+            show_default=False,
+        ),
+    ] = None,
+    all_: Annotated[
+        bool,
+        typer.Option("--all", help="Archive every course folder, even current ones."),
+    ] = False,
+    quarter: Annotated[
+        str | None,
+        typer.Option(
+            "--quarter",
+            "-q",
+            help="File them under this quarter instead of the guessed one (e.g. SP26).",
+            show_default=False,
+        ),
+    ] = None,
+    clean: Clean = False,
+    dry_run: DryRun = False,
+    yes: Yes = False,
+) -> None:
+    """Move old course folders into the archive, sorted by quarter."""
+    cfg = load_config()
+    override = parse_quarter(quarter) if quarter else None
+    found = scan_or_fail(cfg)
+    now = current_quarter(cfg)
+    try:
+        if courses:
+            chosen = ops.select(found, courses)
+        elif all_:
+            chosen = found
+        else:
+            chosen = [c for c in found if c.quarter < now]
+    except PlanError as e:
+        fail(str(e))
+    if not chosen:
+        console.print(
+            f"Every course folder is from this quarter ({now.code}). "
+            "Name courses to archive them anyway, or use --all."
+        )
+        return
+    plan = Plan(moves=ops.plan_archive(chosen, cfg, quarter=override, clean=clean))
+    confirm_and_run(plan, cfg, "archive", dry_run=dry_run, yes=yes)
+
+
+@app.command()
+def undo(dry_run: DryRun = False, yes: Yes = False) -> None:
+    """Undo the last archive, create, or rollover."""
+    cfg = load_config()
+    entry = ops.last_undoable(cfg)
+    if entry is None:
+        console.print("Nothing to undo.")
+        return
+    _, preview = ops.undo(cfg, dry_run=True, show=tilde)
+    console.print(f"Undo [bold]{entry.command}[/] from {entry.time}:")
+    for step in preview:
+        mark = "[green]•[/]" if step.ok else "[yellow]![/]"
+        console.print(f"  {mark} {step.message}")
+    if dry_run:
+        console.print("\n[dim]Dry run: nothing was changed.[/]")
+        return
+    if not yes and not typer.confirm("\nGo ahead?", default=False):
+        console.print("Cancelled. Nothing was changed.")
+        raise typer.Exit(1)
+    _, steps = ops.undo(cfg, show=tilde)
+    problems = [s for s in steps if not s.ok]
+    if problems:
+        console.print(
+            f"\n[yellow]Undone, except {len(problems)} step(s) noted above.[/]"
+        )
+    else:
+        console.print("\n[bold green]Undone.[/]")
 
 
 def main() -> None:
