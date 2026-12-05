@@ -7,13 +7,18 @@ import contextlib
 import os
 import re
 import subprocess
-import tomllib
+import sys
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
 from .config import Config
 from .quarters import Quarter, QuarterError, quarter_hints
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10 has no tomllib; tomli is the same module, from PyPI.
+    import tomli as tomllib
 
 MARKER = ".new-quarter.toml"
 

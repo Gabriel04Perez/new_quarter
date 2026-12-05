@@ -1,10 +1,15 @@
-import tomllib
+import sys
 from pathlib import Path
 
 import pytest
 
 from new_quarter import config
 from new_quarter.config import Config, ConfigError
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10 has no tomllib; tomli is the same module, from PyPI.
+    import tomli as tomllib
 
 
 def test_defaults_when_no_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

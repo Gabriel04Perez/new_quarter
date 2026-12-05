@@ -10,12 +10,17 @@ from __future__ import annotations
 import json
 import os
 import re
-import tomllib
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import subjects
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10 has no tomllib; tomli is the same module, from PyPI.
+    import tomli as tomllib
 
 DEFAULT_CONFIG_PATH = Path("~/.config/new-quarter/config.toml")
 

@@ -1,7 +1,7 @@
 """End-to-end tests that run the real commands against a fake Desktop."""
 
 import os
-import tomllib
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +10,11 @@ from typer.testing import CliRunner
 from new_quarter import config
 from new_quarter.cli import app
 from new_quarter.config import Config
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10 has no tomllib; tomli is the same module, from PyPI.
+    import tomli as tomllib
 
 runner = CliRunner()
 

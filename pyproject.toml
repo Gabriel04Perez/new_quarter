@@ -6,10 +6,11 @@ readme = "README.md"
 authors = [
     { name = "Gabriel", email = "gip005@ucsd.edu" }
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = [
     "rich>=15.0.0",
-    "typer>=0.29.3",
+    "tomli>=2.0; python_version < '3.11'",
+    "typer>=0.29.1",
 ]
 
 [project.scripts]
