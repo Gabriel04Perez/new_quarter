@@ -1,6 +1,7 @@
 """End-to-end tests that run the real commands against a fake Desktop."""
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -30,9 +31,14 @@ def env(desktop: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Con
     return desktop
 
 
+# Typer colors its help when GITHUB_ACTIONS is set, which splits words like
+# --dry-run with escape codes. Tests check the plain text.
+ANSI_CODES = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def run(*args: str, input: str | None = None) -> tuple[int, str]:
     result = runner.invoke(app, list(args), input=input)
-    return result.exit_code, result.output
+    return result.exit_code, ANSI_CODES.sub("", result.output)
 
 
 def test_help_lists_commands() -> None:
