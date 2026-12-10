@@ -11,6 +11,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 from rich.tree import Tree
+from typer.core import TyperGroup
 
 from . import config as config_mod
 from . import lookup, ops
@@ -651,6 +652,30 @@ def init(
         "\nIf that's wrong, edit course_pattern or ignore in the config. "
         "Then run [bold]new-quarter[/] to see where everything stands."
     )
+
+
+@app.command("help")
+def help_(
+    ctx: typer.Context,
+    command: Annotated[
+        str | None,
+        typer.Argument(help="A command to explain, e.g. archive.", show_default=False),
+    ] = None,
+) -> None:
+    """List every command, or show one command's arguments and options."""
+    # The same text as --help, so the list never drifts from the real commands.
+    group = ctx.parent
+    assert group is not None
+    commands = group.command
+    assert isinstance(commands, TyperGroup)
+    if command is None:
+        typer.echo(group.get_help())
+        return
+    sub = commands.get_command(group, command)
+    if sub is None:
+        names = ", ".join(commands.list_commands(group))
+        fail(f"there's no {command!r} command. The commands are: {names}.")
+    typer.echo(sub.get_help(typer.Context(sub, parent=group, info_name=command)))
 
 
 def main() -> None:

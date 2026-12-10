@@ -37,9 +37,10 @@ new-quarter tree                  # the archive, quarter by quarter
 cd "$(new-quarter where dsc40b)"  # jump to a class folder, archived or not
 ```
 
-Every command takes `--help`. Commands that move things take `--dry-run` /
-`-n` to show the plan without changing anything, and `--yes` / `-y` to skip
-the confirmation prompt.
+Run `new-quarter help` to list every command, and `new-quarter help archive`
+(or `new-quarter archive --help`) for one command's options. Commands that
+move things take `--dry-run` / `-n` to show the plan without changing
+anything, and `--yes` / `-y` to skip the confirmation prompt.
 
 ### What each command does
 
@@ -52,6 +53,7 @@ the confirmation prompt.
 | `undo` | Reverses the last `archive`, `create`, or `rollover`, one command at a time. If that archive also moved idle courses you said yes to, it asks about the past-quarter courses and the idle ones separately. New folders are removed only if nothing in them changed, and nothing is ever moved on top of an existing folder. Folders deleted by `--clean` can't come back (rebuild them with `uv sync`). |
 | `where COURSE` | Prints the path to a course folder: the current one first, then archived ones newest first, including classes you filed away by hand. Matching ignores case and spaces (`dsc 40b` finds `DSC40B`). `--all` prints every match. |
 | `tree` | Shows the archive grouped by quarter. |
+| `help [COMMAND]` | Lists every command, or shows one command's arguments and options. |
 | `init` | Writes a commented config file and reports which folders it thinks are courses. |
 
 ### How it decides which quarter a folder is from

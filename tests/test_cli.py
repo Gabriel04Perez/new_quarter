@@ -51,6 +51,26 @@ def test_help_lists_commands() -> None:
         assert command in out
 
 
+def test_help_command_is_the_same_list_as_help_option() -> None:
+    code, out = run("help")
+    assert code == 0
+    assert "rollover" in out and "Start a new quarter" in out
+    assert out == run("--help")[1]
+
+
+def test_help_for_one_command() -> None:
+    code, out = run("help", "archive")
+    assert code == 0
+    assert "--dry-run" in out and "--clean" in out
+    assert "Start a new quarter" not in out
+
+
+def test_help_for_unknown_command() -> None:
+    code, out = run("help", "archvie")
+    assert code == 1
+    assert "there's no 'archvie' command" in out
+
+
 def test_bare_command_shows_status(env: Config) -> None:
     code, out = run()
     assert code == 0
